@@ -85,6 +85,11 @@ jobs:
             throw "ISCC.exe not found at $iscc"
           }
 
+      - name: Use stable release channel
+        shell: pwsh
+        run: |
+          Set-Content -Path crates/zed/RELEASE_CHANNEL -Value "stable"
+
       - name: Build Windows installer
         shell: pwsh
         env:
