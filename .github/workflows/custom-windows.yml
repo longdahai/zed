@@ -51,7 +51,12 @@ jobs:
           set -euo pipefail
           cargo --config .cargo/bundle-config.toml build --locked --release \
             --package remote_server --target "$REMOTE_SERVER_TARGET"
-          gzip -f --stdout --best "target/$REMOTE_SERVER_TARGET/release/remote-server" \
+          # Match script/bundle-linux: Sentry gets the unstripped binary, while
+          # the shipped binary drops debug info and local symbols before gzip.
+          llvm-objcopy --strip-unneeded \
+            "target/$REMOTE_SERVER_TARGET/release/remote-server" \
+            target/remote-server-stripped
+          gzip -f --stdout --best target/remote-server-stripped \
             > target/zed-remote-server-linux-x86_64.gz
 
       - name: Upload Linux remote server artifact

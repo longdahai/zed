@@ -347,11 +347,21 @@ function CollectFiles {
     }
     else {
         New-Item -Type Directory -Path "$innoDir\x64" -Force
-        New-Item -Type Directory -Path "$innoDir\arm64" -Force
         Move-Item -Path ".\conpty\build\native\runtimes\x64\OpenConsole.exe" -Destination "$innoDir\x64\OpenConsole.exe" -Force
-        Move-Item -Path ".\conpty\build\native\runtimes\arm64\OpenConsole.exe" -Destination "$innoDir\arm64\OpenConsole.exe" -Force
         Move-Item -Path ".\conpty\runtimes\win-x64\native\conpty.dll" -Destination "$innoDir\conpty.dll" -Force
     }
+}
+
+function Report-BundleSizes {
+    $files = Get-ChildItem -Path $innoDir -Recurse -File |
+        Sort-Object -Property Length -Descending
+    Write-Output "Bundle contents ($innoDir):"
+    foreach ($file in $files) {
+        $relative = $file.FullName.Substring($innoDir.Length + 1)
+        Write-Output ("  {0,10:N0}  {1}" -f $file.Length, $relative)
+    }
+    $total = ($files | Measure-Object -Property Length -Sum).Sum
+    Write-Output ("BUNDLE_UNCOMPRESSED_TOTAL={0}" -f $total)
 }
 
 function BuildInstaller {
@@ -400,6 +410,9 @@ function BuildInstaller {
     $process = Start-Process -FilePath $innoSetupPath -ArgumentList $innoArgs -NoNewWindow -Wait -PassThru
 
     if ($process.ExitCode -eq 0) {
+        $setupPath = "$env:ZED_WORKSPACE\target\$appSetupName.exe"
+        $setupSize = (Get-Item -LiteralPath $setupPath).Length
+        Write-Output ("SETUP_SIZE={0}" -f $setupSize)
         Write-Host "✅ Inno Setup successfully compiled the installer"
         Write-Output "SETUP_PATH=target/$appSetupName.exe" >> $env:GITHUB_ENV
         $script:buildSuccess = $true
@@ -484,6 +497,7 @@ if (-not $PrebuiltDev) {
 }
 DownloadConpty
 CollectFiles
+Report-BundleSizes
 BuildInstaller
 
 if ($PrebuiltRelease) {

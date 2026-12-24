@@ -160,8 +160,8 @@ foreach ($name in $files.Keys) {
     if ($checksums -notcontains "$hash  $name") { throw "Unexpected installed bytes: $name" }
     Write-Host "Verified $name $hash"
 }
-$terminalFiles = @("$install\conpty.dll", "$install\arm64\OpenConsole.exe")
-if ($architecture -eq 'x86_64') { $terminalFiles += "$install\x64\OpenConsole.exe" }
+$consoleHostDir = if ($architecture -eq 'aarch64') { 'arm64' } else { 'x64' }
+$terminalFiles = @("$install\conpty.dll", "$install\$consoleHostDir\OpenConsole.exe")
 foreach ($file in $terminalFiles) {
     if (!(Test-Path $file -PathType Leaf)) { throw "Missing $file" }
 }
