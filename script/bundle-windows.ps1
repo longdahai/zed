@@ -7,6 +7,7 @@ Param(
     [Parameter(ParameterSetName='Release', Mandatory)][switch]$PrebuiltRelease,
     [Parameter(ParameterSetName='Release')][switch]$Shadow,
     [Parameter(ParameterSetName='Rehearsal', Mandatory)][switch]$Rehearsal,
+    [Parameter()][string]$LinuxRemoteServerPath,
     [Parameter()][string]$Name
 )
 
@@ -67,6 +68,7 @@ if ($Help) {
     Write-Output "  -PrebuiltRelease  Package trusted release binaries with Azure signing and Sentry."
     Write-Output "  -Shadow           Use the separate opt-in Nightly installer name."
     Write-Output "  -Rehearsal        Test-sign only the Explorer package; never publish symbols."
+    Write-Output "  -LinuxRemoteServerPath Path to a gzipped Linux remote server to bundle."
     Write-Output "  -Help, -h         Show this help message."
     exit 0
 }
@@ -191,6 +193,23 @@ function Assert-ReleaseSignature([string]$Path) {
         $signature.SignerCertificate.Subject -notmatch '(^|, )CN=Zed Industries Inc(,|$)') {
         throw "Missing or invalid timestamped Zed signature on $Path ($($signature.Status))"
     }
+}
+
+function CopyBundledLinuxRemoteServer {
+    if ([string]::IsNullOrWhiteSpace($LinuxRemoteServerPath)) {
+        return
+    }
+
+    $source = (Resolve-Path -LiteralPath $LinuxRemoteServerPath -ErrorAction Stop).Path
+    if ((Get-Item -LiteralPath $source).Length -eq 0) {
+        throw "Linux remote server archive is empty: $source"
+    }
+
+    $destinationDir = "$innoDir\tools"
+    New-Item -Path $destinationDir -ItemType Directory -Force | Out-Null
+    $destination = Join-Path $destinationDir "remote_server_linux_x86_64.gz"
+    Copy-Item -LiteralPath $source -Destination $destination -Force
+    Write-Output "Bundled Linux remote server: $destination"
 }
 
 function BuildRemoteServer {
@@ -451,6 +470,7 @@ if (-not $prebuilt) {
 }
 BuildZedAndItsFriends
 BuildRemoteServer
+CopyBundledLinuxRemoteServer
 if ($explorerCommandClsid) {
     if (-not $prebuilt) {
         cargo --config .cargo/bundle-config.toml build --release --features $channel --no-default-features --package explorer_command --target $target

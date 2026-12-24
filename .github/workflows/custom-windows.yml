@@ -13,7 +13,57 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  build-linux-remote-server:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    env:
+      REMOTE_SERVER_TARGET: x86_64-unknown-linux-musl
+      CC: clang
+      CXX: clang++
+      CC_x86_64_unknown_linux_musl: musl-gcc
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - name: Checkout
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          persist-credentials: false
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install 1.100.0 --profile minimal --no-self-update
+          rustup target add x86_64-unknown-linux-musl --toolchain 1.100.0
+
+      - name: Install Linux dependencies
+        run: ./script/linux
+
+      - name: Download WASI SDK
+        run: ./script/download-wasi-sdk
+
+      - name: Use stable release channel
+        run: |
+          echo "stable" > crates/zed/RELEASE_CHANNEL
+
+      - name: Build Linux remote server
+        env:
+          RUSTUP_TOOLCHAIN: 1.100.0
+          CARGO_INCREMENTAL: "0"
+        run: |
+          set -euo pipefail
+          cargo --config .cargo/bundle-config.toml build --locked --release \
+            --package remote_server --target "$REMOTE_SERVER_TARGET"
+          gzip -f --stdout --best "target/$REMOTE_SERVER_TARGET/release/remote-server" \
+            > target/zed-remote-server-linux-x86_64.gz
+
+      - name: Upload Linux remote server artifact
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: zed-remote-server-linux-x86_64
+          path: target/zed-remote-server-linux-x86_64.gz
+          retention-days: 1
+          if-no-files-found: error
+
   build:
+    needs: build-linux-remote-server
     runs-on: windows-2022
     timeout-minutes: 360
     env:
@@ -23,6 +73,21 @@ jobs:
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
         with:
           persist-credentials: false
+
+      - name: Download Linux remote server artifact
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: zed-remote-server-linux-x86_64
+          path: target
+
+      - name: Verify Linux remote server artifact
+        shell: pwsh
+        run: |
+          $server = "target\zed-remote-server-linux-x86_64.gz"
+          if (-not (Test-Path -LiteralPath $server)) {
+            throw "Missing Linux remote server artifact: $server"
+          }
+          Get-Item -LiteralPath $server | Format-List FullName, Length
 
       - name: Install Rust toolchain
         shell: pwsh
@@ -95,7 +160,7 @@ jobs:
         env:
           RUSTUP_TOOLCHAIN: 1.100.0
           CARGO_INCREMENTAL: "0"
-        run: ./script/bundle-windows.ps1 -Architecture $env:ARCH
+        run: ./script/bundle-windows.ps1 -Architecture $env:ARCH -LinuxRemoteServerPath "target\zed-remote-server-linux-x86_64.gz"
 
       - name: Verify build outputs
         shell: pwsh

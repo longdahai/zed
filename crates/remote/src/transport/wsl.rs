@@ -274,6 +274,29 @@ impl WslRemoteConnection {
             return Ok(dst_path.into());
         }
 
+        let tmp_path = format!(
+            "{}.{}.gz",
+            dst_path.display(PathStyle::Unix),
+            std::process::id()
+        );
+        let tmp_path = RelPath::from_unix_str(&tmp_path).unwrap();
+
+        if self.platform.os == RemoteOs::Linux
+            && self.platform.arch == RemoteArch::X86_64
+            && let Some(src_path) = std::env::current_exe()
+                .ok()
+                .and_then(|executable| bundled_linux_remote_server_path(&executable))
+        {
+            log::info!(
+                "using bundled Linux remote server at {}",
+                src_path.display()
+            );
+            self.upload_file(&src_path, &tmp_path, delegate, cx).await?;
+            self.extract_and_install(&tmp_path, &dst_path, delegate, cx)
+                .await?;
+            return Ok(dst_path.into());
+        }
+
         let wanted_version = match release_channel {
             ReleaseChannel::Nightly | ReleaseChannel::Dev => None,
             _ => Some(cx.update(|cx| AppVersion::global(cx))),
@@ -282,13 +305,6 @@ impl WslRemoteConnection {
         let src_path = delegate
             .download_server_binary_locally(self.platform, release_channel, wanted_version, cx)
             .await?;
-
-        let tmp_path = format!(
-            "{}.{}.gz",
-            dst_path.display(PathStyle::Unix),
-            std::process::id()
-        );
-        let tmp_path = RelPath::from_unix_str(&tmp_path).unwrap();
 
         self.upload_file(&src_path, &tmp_path, delegate, cx).await?;
         self.extract_and_install(&tmp_path, &dst_path, delegate, cx)
@@ -718,6 +734,16 @@ impl RemoteConnection for WslRemoteConnection {
     }
 }
 
+/// Returns the path to the Linux remote server bundled with the Windows
+/// installation, if it is present.
+fn bundled_linux_remote_server_path(executable: &Path) -> Option<PathBuf> {
+    let path = executable
+        .parent()?
+        .join("tools")
+        .join("remote_server_linux_x86_64.gz");
+    path.is_file().then_some(path)
+}
+
 /// `wslpath` is a executable available in WSL, it's a linux binary.
 /// So it doesn't support Windows style paths.
 async fn sanitize_path(path: &Path) -> Result<String> {
@@ -849,6 +875,21 @@ fn startup_dir(working_dir: Option<String>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_bundled_linux_remote_server_path() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let executable = directory.path().join("Zed.exe");
+        std::fs::write(&executable, "")?;
+        assert_eq!(bundled_linux_remote_server_path(&executable), None);
+
+        let tools = directory.path().join("tools");
+        std::fs::create_dir_all(&tools)?;
+        let bundled = tools.join("remote_server_linux_x86_64.gz");
+        std::fs::write(&bundled, b"server")?;
+        assert_eq!(bundled_linux_remote_server_path(&executable), Some(bundled));
+        Ok(())
+    }
 
     #[test]
     fn test_build_stdio_command() -> Result<()> {
