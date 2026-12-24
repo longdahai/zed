@@ -1,0 +1,117 @@
+name: Build Windows installer
+
+on:
+  push:
+    branches: [longdahai]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: custom-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 360
+    env:
+      ARCH: x86_64
+    steps:
+      - name: Checkout
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          persist-credentials: false
+
+      - name: Install Rust toolchain
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.100.0 --profile minimal --no-self-update
+          rustup target add x86_64-pc-windows-msvc --toolchain 1.100.0
+
+      - name: Install cargo-about
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP "cargo-about.tar.gz"
+          Invoke-WebRequest -Uri "https://github.com/EmbarkStudios/cargo-about/releases/download/0.8.2/cargo-about-0.8.2-x86_64-pc-windows-msvc.tar.gz" -OutFile $archive
+          $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
+          if ($hash -cne "15AA6E7B7475E6AEB7498FFFDB0034FC322B2023BEAC14B123C36C5A641A8826") {
+            throw "cargo-about archive checksum mismatch: $hash"
+          }
+          $extractDir = Join-Path $env:RUNNER_TEMP "cargo-about"
+          New-Item -ItemType Directory -Path $extractDir -Force | Out-Null
+          tar.exe -xzf $archive -C $extractDir
+          $binDir = Join-Path $env:RUNNER_TEMP "bin"
+          New-Item -ItemType Directory -Path $binDir -Force | Out-Null
+          $exe = Join-Path $extractDir "cargo-about-0.8.2-x86_64-pc-windows-msvc\cargo-about.exe"
+          Copy-Item -LiteralPath $exe -Destination (Join-Path $binDir "cargo-about.exe") -Force
+          Add-Content -Path $env:GITHUB_PATH -Value $binDir
+          & (Join-Path $binDir "cargo-about.exe") --version
+
+      - name: Prepare Visual Studio and Inno Setup paths
+        shell: pwsh
+        run: |
+          # bundle-windows.ps1 expects VS Community and Inno Setup at fixed paths,
+          # while the hosted runner installs VS Enterprise.
+          $launch = "C:\Program Files\Microsoft Visual Studio\2022\Community\Common7\Tools\Launch-VsDevShell.ps1"
+          if (-not (Test-Path -LiteralPath $launch)) {
+            $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+            if (-not (Test-Path -LiteralPath $vswhere)) {
+              throw "vswhere.exe not found at $vswhere"
+            }
+            $instanceRoot = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+            if ([string]::IsNullOrWhiteSpace($instanceRoot) -or -not (Test-Path -LiteralPath $instanceRoot)) {
+              throw "Visual Studio with C++ tools not found"
+            }
+            $linkDir = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $launch))
+            New-Item -ItemType Junction -Path $linkDir -Target $instanceRoot | Out-Null
+          }
+          if (-not (Test-Path -LiteralPath $launch)) {
+            throw "Launch-VsDevShell.ps1 not found at $launch"
+          }
+
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path -LiteralPath $iscc)) {
+            $found = Get-ChildItem "C:\Program Files", "C:\Program Files (x86)" -Filter ISCC.exe -Recurse -ErrorAction SilentlyContinue |
+              Select-Object -First 1
+            if (-not $found) {
+              throw "Inno Setup 6 ISCC.exe not found"
+            }
+            $linkDir = Split-Path -Parent $iscc
+            New-Item -ItemType Junction -Path $linkDir -Target $found.Directory.FullName | Out-Null
+          }
+          if (-not (Test-Path -LiteralPath $iscc)) {
+            throw "ISCC.exe not found at $iscc"
+          }
+
+      - name: Build Windows installer
+        shell: pwsh
+        env:
+          RUSTUP_TOOLCHAIN: 1.100.0
+          CARGO_INCREMENTAL: "0"
+        run: ./script/bundle-windows.ps1 -Architecture $env:ARCH
+
+      - name: Verify build outputs
+        shell: pwsh
+        run: |
+          $outputs = @(
+            "target\Zed-$env:ARCH.exe",
+            "target\zed-remote-server-windows-$env:ARCH.zip"
+          )
+          foreach ($output in $outputs) {
+            if (-not (Test-Path -LiteralPath $output)) {
+              throw "Missing build output: $output"
+            }
+            Get-Item -LiteralPath $output | Format-List FullName, Length
+          }
+
+      - name: Upload Windows package
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: zed-windows-x86_64
+          path: |
+            target/Zed-x86_64.exe
+            target/zed-remote-server-windows-x86_64.zip
+          retention-days: 7
+          if-no-files-found: error
