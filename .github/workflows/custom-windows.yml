@@ -22,6 +22,7 @@ jobs:
       CXX: clang++
       CC_x86_64_unknown_linux_musl: musl-gcc
       CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUSTFLAGS: -C target-feature=+crt-static
+      CARGO_PROFILE_RELEASE_DEBUG: "false"
     steps:
       - name: Checkout
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
@@ -32,6 +33,14 @@ jobs:
         run: |
           rustup toolchain install 1.100.0 --profile minimal --no-self-update
           rustup target add x86_64-unknown-linux-musl --toolchain 1.100.0
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@779680da715d629ac1d338a641029a2f4372abb5 # v2.8.2
+        with:
+          workspaces: ". -> target"
+          key: ${{ hashFiles('.cargo/bundle-config.toml') }}
+          cache-workspace-crates: true
+          cache-on-failure: true
 
       - name: Install Linux dependencies
         run: ./script/linux
@@ -73,6 +82,7 @@ jobs:
     timeout-minutes: 360
     env:
       ARCH: x86_64
+      CARGO_PROFILE_RELEASE_DEBUG: "false"
     steps:
       - name: Checkout
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
@@ -99,6 +109,14 @@ jobs:
         run: |
           rustup toolchain install 1.100.0 --profile minimal --no-self-update
           rustup target add x86_64-pc-windows-msvc --toolchain 1.100.0
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@779680da715d629ac1d338a641029a2f4372abb5 # v2.8.2
+        with:
+          workspaces: ". -> target"
+          key: ${{ hashFiles('.cargo/bundle-config.toml') }}
+          cache-workspace-crates: true
+          cache-on-failure: true
 
       - name: Install cargo-about
         shell: pwsh

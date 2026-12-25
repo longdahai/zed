@@ -917,14 +917,14 @@ crash-context = { git = "https://github.com/rust-minidump/minidump-writer", rev 
 split-debuginfo = "unpacked"
 incremental = true
 codegen-units = 16
-debug = "limited"
+debug = "line-tables-only"
 
 # mirror configuration for crates compiled for the build platform
 # (without this cargo will compile ~400 crates twice)
 [profile.dev.build-override]
 codegen-units = 16
 split-debuginfo = "unpacked"
-debug = "limited"
+debug = "line-tables-only"
 
 # "debug" is a reserved profile name.
 [profile.dbg]
@@ -933,6 +933,12 @@ debug = "full"
 
 [profile.dbg.build-override]
 debug = "full"
+
+[profile.dbg.package."*"]
+debug = "full"
+
+[profile.dev.package."*"]
+debug = false
 
 [profile.dev.package]
 # proc-macros start

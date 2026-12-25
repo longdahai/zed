@@ -500,7 +500,7 @@ if ($explorerCommandClsid) {
     Copy-Item -Path ".\$CargoOutDir\explorer_command.dll" -Destination "$innoDir\appx\explorer_command.dll" -Force
 }
 SignZedAndItsFriends
-if (-not $PrebuiltDev) {
+if (-not $PrebuiltDev -and (Test-Path ".\$CargoOutDir\zed.pdb")) {
     ZipZedAndItsFriendsDebug
 }
 DownloadConpty
