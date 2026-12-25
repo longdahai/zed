@@ -165,15 +165,12 @@ jobs:
         env:
           RUSTUP_TOOLCHAIN: 1.100.0
           CARGO_INCREMENTAL: "0"
-        run: ./script/bundle-windows.ps1 -Architecture $env:ARCH -LinuxRemoteServerPath "target\zed-remote-server-linux-x86_64.gz"
+        run: ./script/bundle-windows.ps1 -Architecture $env:ARCH -LinuxRemoteServerPath "target\zed-remote-server-linux-x86_64.gz" -SkipWindowsRemoteServer
 
       - name: Verify build outputs
         shell: pwsh
         run: |
-          $outputs = @(
-            "target\Zed-$env:ARCH.exe",
-            "target\zed-remote-server-windows-$env:ARCH.zip"
-          )
+          $outputs = @("target\Zed-$env:ARCH.exe")
           foreach ($output in $outputs) {
             if (-not (Test-Path -LiteralPath $output)) {
               throw "Missing build output: $output"
@@ -185,8 +182,6 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: zed-windows-x86_64
-          path: |
-            target/Zed-x86_64.exe
-            target/zed-remote-server-windows-x86_64.zip
+          path: target/Zed-x86_64.exe
           retention-days: 7
           if-no-files-found: error

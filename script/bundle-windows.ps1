@@ -8,6 +8,7 @@ Param(
     [Parameter(ParameterSetName='Release')][switch]$Shadow,
     [Parameter(ParameterSetName='Rehearsal', Mandatory)][switch]$Rehearsal,
     [Parameter()][string]$LinuxRemoteServerPath,
+    [Parameter()][switch]$SkipWindowsRemoteServer,
     [Parameter()][string]$Name
 )
 
@@ -69,6 +70,7 @@ if ($Help) {
     Write-Output "  -Shadow           Use the separate opt-in Nightly installer name."
     Write-Output "  -Rehearsal        Test-sign only the Explorer package; never publish symbols."
     Write-Output "  -LinuxRemoteServerPath Path to a gzipped Linux remote server to bundle."
+    Write-Output "  -SkipWindowsRemoteServer  Skip building and packaging the Windows remote server."
     Write-Output "  -Help, -h         Show this help message."
     exit 0
 }
@@ -213,6 +215,10 @@ function CopyBundledLinuxRemoteServer {
 }
 
 function BuildRemoteServer {
+    if ($SkipWindowsRemoteServer) {
+        return
+    }
+
     Write-Output "Building remote_server for $target"
     if (-not $prebuilt) {
         cargo --config .cargo/bundle-config.toml build --release --package remote_server --target $target
@@ -240,9 +246,11 @@ function ZipZedAndItsFriendsDebug {
     $items = @(
         ".\$CargoOutDir\zed.pdb",
         ".\$CargoOutDir\cli.pdb",
-        ".\$CargoOutDir\auto_update_helper.pdb",
-        ".\$CargoOutDir\remote_server.pdb"
+        ".\$CargoOutDir\auto_update_helper.pdb"
     )
+    if (-not $SkipWindowsRemoteServer) {
+        $items += ".\$CargoOutDir\remote_server.pdb"
+    }
     if ($explorerCommandClsid) {
         $items += ".\$CargoOutDir\explorer_command.pdb"
     }
